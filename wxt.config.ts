@@ -5,8 +5,9 @@ export default defineConfig({
   manifest: {
     name: 'Resume Maxxing',
     description: 'Tailor a truthful one-page software engineering resume for the job you are viewing.',
-    permissions: ['storage', 'activeTab', 'scripting', 'sidePanel'],
-    optional_host_permissions: ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*'],
+    // tabs identifies the active site's URL; it does not grant access to page contents.
+    permissions: ['storage', 'activeTab', 'scripting', 'sidePanel', 'tabs'],
+    optional_host_permissions: ['https://*/*', 'http://*/*'],
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
     },

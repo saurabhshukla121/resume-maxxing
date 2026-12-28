@@ -24,14 +24,28 @@ export async function requestJson<T>(settings: ProviderSettings, key: string, sy
     body={model:settings.model,max_tokens:6500,system,messages:[{role:'user',content:input}]};
   } else if(settings.provider==='gemini') {
     url=base+`/models/${encodeURIComponent(settings.model.replace(/^models\//,''))}:generateContent`; headers['x-goog-api-key']=key;
-    body={systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:input}]}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:6500}};
+    body={systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:input}]}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:6500,...(settings.model.replace(/^models\//,'')==='gemini-4-hydrogen'?{thinkingConfig:{thinkingLevel:'LOW'}}:{})}};
   } else {
     url=base+'/chat/completions'; headers.Authorization=`Bearer ${key}`;
     body={model:settings.model,messages:[{role:'system',content:system},{role:'user',content:input}],...(settings.provider==='openai'?{response_format:{type:'json_object'}}:{})};
   }
-  const timeout=AbortSignal.timeout(28_000);
-  const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal:signal?AbortSignal.any([timeout,signal]):timeout,redirect:'error',credentials:'omit'});
-  if(!response.ok) throw new Error(`AI provider returned HTTP ${response.status}. Check your model, key, quota and endpoint.`);
+  let response: Response;
+  try {
+    response=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),...(signal?{signal}:{}),redirect:'error',credentials:'omit'});
+  } catch (error) {
+    if(signal?.aborted) throw new Error('Request canceled.');
+    throw error;
+  }
+  if(!response.ok) {
+    let detail='';
+    try {
+      const errorPayload=await response.json();
+      const providerError=errorPayload?.error;
+      if(typeof providerError?.message==='string') detail=providerError.message;
+    } catch { /* The provider may return a non-JSON error body. */ }
+    if(response.status===503) throw new Error(`The AI provider is temporarily unavailable (HTTP 503). This usually indicates server capacity or a brief service issue, not an exhausted API quota.${detail?` Provider detail: ${detail}`:''} Wait briefly and retry.`);
+    throw new Error(`AI provider returned HTTP ${response.status}.${detail?` ${detail}`:' Check your model, key, quota and endpoint.'}`);
+  }
   const payload=await response.json();
   const output=settings.provider==='anthropic' ? payload.content?.filter((part:{type:string})=>part.type==='text').map((part:{text:string})=>part.text).join('') : settings.provider==='gemini' ? payload.candidates?.[0]?.content?.parts?.map((part:{text?:string})=>part.text??'').join('') : payload.choices?.[0]?.message?.content;
   if(typeof output!=='string'||!output.trim()) throw new Error('AI returned no usable text. Try a different model.');
